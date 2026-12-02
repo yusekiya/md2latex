@@ -77,6 +77,10 @@ it cites Eq. (1) and Fig. 2 without splitting there. J. Smith et al. proposed it
 question split? Yes! The value 3.14 stays intact, as do $x = 1. Y$ and `a. B`.
 A sentence may end with a footnote.^[First note sentence. Second one.] Then the next starts.
 
+Emphasis may **span a
+line break**, but intraword underscores as in file_name_here stay literal and
+a * b * c is not italic.
+
 Percent signs like 50% and ampersands a & b are escaped in prose.
 Markdown escapes print literally: \[note\], \*not italic\*, snake\_case, \#tag, \$5 and \$6, a\~b, x\^2, \`tick\`, but $\{x\}$ is math.
 

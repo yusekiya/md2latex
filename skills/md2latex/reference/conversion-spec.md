@@ -165,8 +165,11 @@ math and code. Only the source layout changes, not the typeset result (one
 exception below).
 
 1. **Join** the paragraph's lines into one, mirroring what TeX does with a line
-   break: nothing after a Japanese character (LuaTeX-ja drops that line break),
-   a single space otherwise. A line ending in `\\` keeps its line break.
+   break: nothing when the line ends in a Japanese character — closing braces
+   skipped, so `\textbf{太字}`⏎`の` and `\footnote{注．}`⏎`も` join tight, as
+   LuaTeX-ja drops those line breaks — a single space otherwise
+   (`\textbf{x}`⏎`の` → `\textbf{x} の`). A line ending in `\\` keeps its line
+   break.
 2. **Split** after a sentence terminator, taking along any closing quotes
    (`”` `’` `"` `'`) and a `\footnote{…}` right after it:
    - Japanese `。．！？` — always (the inserted line break is ignored by
@@ -477,12 +480,23 @@ to a `quote` (title kept as a bold lead line) and a hint is emitted. (Both
 | :------- | :---- |
 | `**bold**` / `__bold__` | `\textbf{bold}` |
 | `_italic_` / `*italic*` | `\textit{italic}` |
+| `file_name`, `a * b * c` | unchanged (`file\_name`; not emphasis) |
 | `` `code` `` | `\texttt{code}` (specials escaped) |
 | `[text](url)` | `\href{url}{text}` (script injects `hyperref` when used) |
 | ` ``` fenced ``` ` | `verbatim` environment |
 | `- ` / `* ` list | `itemize` (nesting preserved) |
 | `1. ` list | `enumerate` |
 | blockquote (not a caption) | `quote` environment |
+
+Inline grammar is converted per **block**, not per line: emphasis, links and
+footnotes may span the soft line breaks of a paragraph, caption, list item or
+quote. As in CommonMark, emphasis content must not start or end with
+whitespace, and `_` never opens or closes emphasis inside an ASCII word, so a
+stray `*`/`_` does not pair with one on another line.
+
+List items written over several lines (continuation lines indented under the
+item) become one `\item` line, joined like a paragraph (no space after a
+Japanese character); they are not split into sentences.
 
 Decoration/escaping is **not** applied inside math or code. In prose, only the
 LaTeX specials `% & # _` are escaped (kept minimal so math/commands are not

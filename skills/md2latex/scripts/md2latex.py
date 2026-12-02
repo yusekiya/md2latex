@@ -243,8 +243,25 @@ BRACKETED_CITES_RE = re.compile(
     r"[\[\x02][ \t]*(" + CITE_GROUP_RE.pattern + r")[ \t]*[\]\x03](?!\()")
 
 
+# Emphasis, bold first so ** is consumed before *. The text may span the soft
+# line breaks of one block (Markdown allows that), so -- as in CommonMark --
+# the content must not start or end with whitespace, and '_' does not open or
+# close emphasis inside an ASCII word (snake_case); otherwise a stray '*'/'_'
+# would pair with one on another line.
+EMPHASIS_RES = [
+    (re.compile(r"\*\*(?!\s)(.+?)(?<!\s)\*\*", re.S), r"\\textbf{\1}"),
+    (re.compile(r"(?<![0-9A-Za-z])__(?!\s)(.+?)(?<!\s)__(?![0-9A-Za-z])", re.S),
+     r"\\textbf{\1}"),
+    (re.compile(r"(?<!\*)\*(?![*\s])(.+?)(?<![*\s])\*(?!\*)", re.S),
+     r"\\textit{\1}"),
+    (re.compile(r"(?<![_0-9A-Za-z])_(?![_\s])(.+?)(?<![_\s])_(?![_0-9A-Za-z])",
+                re.S), r"\\textit{\1}"),
+]
+
+
 class Inline:
-    """Converts a single Markdown text fragment to LaTeX.
+    """Converts a Markdown text fragment (one line, or the lines of one block
+    joined with newlines) to LaTeX; newlines are kept.
 
     Protects inline code, inline math and link URLs from escaping, converts
     citations/decoration/links/footnotes, then escapes the remaining literal
@@ -315,10 +332,8 @@ class Inline:
         # 4. footnotes ^[ ... ] (balanced brackets) -> \footnote{...}
         s = _convert_footnotes(s)
         # 5. bold then italic (bold first so ** is consumed before *)
-        s = re.sub(r"\*\*(.+?)\*\*", r"\\textbf{\1}", s)
-        s = re.sub(r"__(.+?)__", r"\\textbf{\1}", s)
-        s = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"\\textit{\1}", s)
-        s = re.sub(r"(?<!_)_(?!_)(.+?)(?<!_)_(?!_)", r"\\textit{\1}", s)
+        for pat, cmd in EMPHASIS_RES:
+            s = pat.sub(cmd, s)
         # 6. escape remaining literal LaTeX specials in prose
         s = _escape_text(s)
         # 7. restore protected fragments
@@ -421,13 +436,14 @@ EN_ABBREVIATIONS = {
     "mrs", "ms", "prof", "st"}
 
 
-def join_lines(lines):
-    """Join the (converted) lines of one paragraph into a single line, keeping
-    what TeX makes of each line break: nothing after a Japanese character
-    (LuaTeX-ja drops it), a space otherwise. A line ending in ``\\\\`` (a
-    forced line break) keeps its newline."""
+def join_lines(text):
+    """Join the lines of converted LaTeX into a single line, keeping what TeX
+    makes of each line break: nothing when the line ends in a Japanese
+    character -- closing braces skipped, as LuaTeX-ja does (``\\textbf{太字}``)
+    -- a space otherwise. A line ending in ``\\\\`` (a forced line break)
+    keeps its newline."""
     out = ""
-    for ln in lines:
+    for ln in text.split("\n"):
         ln = ln.strip()
         if not ln:
             continue
@@ -435,11 +451,17 @@ def join_lines(lines):
             out = ln
         elif out.endswith("\\\\"):
             out += "\n" + ln
-        elif JA_CHAR_RE.match(out[-1]):
+        elif JA_CHAR_RE.match(out.rstrip("}")[-1:] or " "):
             out += ln
         else:
             out += " " + ln
     return out
+
+
+def block_text(lines):
+    """The Markdown lines of one block as a single newline-joined fragment, so
+    inline constructs (emphasis, links, footnotes) may span line breaks."""
+    return "\n".join(ln.strip() for ln in lines if ln.strip() != "")
 
 
 def _en_abbreviation_before(s, i):
@@ -545,9 +567,9 @@ def split_sentences(s):
     return "\n".join(p for p in out if p)
 
 
-def sentence_per_line(lines):
-    """Converted paragraph/caption lines -> one sentence per line."""
-    return split_sentences(tie_refs(join_lines(lines)))
+def sentence_per_line(text):
+    """Converted paragraph/caption text -> one sentence per line."""
+    return split_sentences(tie_refs(join_lines(text)))
 
 
 # ---------------------------------------------------------------------------
@@ -782,8 +804,7 @@ def build_caption(bq_lines, inline):
         if m:
             human_no = m.group(1)
             text_lines[0] = text_lines[0][m.end():]
-    converted = [inline.convert(ln) for ln in text_lines if ln.strip() != ""]
-    return sentence_per_line(converted), human_no
+    return sentence_per_line(inline.convert(block_text(text_lines))), human_no
 
 
 # ---------------------------------------------------------------------------
@@ -973,19 +994,17 @@ class Renderer:
         return f"\\{cmd}{{{self.inline.convert(b['text'])}}}"
 
     def r_para(self, b):
-        lines = [self.inline.convert(ln) for ln in b["lines"]]
+        text = self.inline.convert(block_text(b["lines"]))
         if self.keep_lines:
-            # tie_refs again on the joined lines: a reference opening a
-            # wrapped line is pulled up onto the previous one
-            return tie_refs("\n".join(lines))
-        return sentence_per_line(lines)
+            return text
+        return sentence_per_line(text)
 
     def r_code(self, b):
         body = "\n".join(b["lines"])
         return "\\begin{verbatim}\n" + body + "\n\\end{verbatim}"
 
     def r_blockquote(self, b):
-        body = "\n".join(self.inline.convert(ln) for ln in b["lines"] if ln.strip() != "")
+        body = self.inline.convert(block_text(b["lines"]))
         return "\\begin{quote}\n" + body + "\n\\end{quote}"
 
     def r_callout(self, b):
@@ -1162,7 +1181,7 @@ class Renderer:
             rest_first = m.group(2)
             other = marker["lines"][1:]
             head_lines = ([rest_first] + other) if rest_first or other else [rest_first]
-            body = tie_refs("\n".join(self.inline.convert(ln) for ln in head_lines))
+            body = self.inline.convert(block_text(head_lines))
             prev_trail = "para"
             self.keep_lines += 1
             for bb in g[1:]:
@@ -1187,9 +1206,10 @@ def render_list(lines, inline):
             ordered = bool(re.match(r"\d+[.)]", m.group(2)))
             items.append([indent, ordered, m.group(3)])
         else:
-            # continuation line of the previous item
+            # continuation line of the previous item (joined after conversion,
+            # with no space after a Japanese character)
             if items:
-                items[-1][2] += " " + ln.strip()
+                items[-1][2] += "\n" + ln.strip()
     out = []
     stack = []  # list of (indent, env)
 
@@ -1204,7 +1224,7 @@ def render_list(lines, inline):
             env = env_for(ordered)
             out.append(f"\\begin{{{env}}}")
             stack.append((indent, env))
-        out.append("\\item " + inline.convert(content))
+        out.append("\\item " + tie_refs(join_lines(inline.convert(content))))
     while stack:
         out.append(f"\\end{{{stack[-1][1]}}}")
         stack.pop()

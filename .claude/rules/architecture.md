@@ -44,13 +44,17 @@ target.md | dir/ ──▶ (dir) collect *.md, natural order, pick abstract, dro
   last is for non-boxed run-in envs like `sol`; recursive render of the
   body; degrades to `quote` on templates without callout envs); groups exercise
   subproblems; numbers `eq/fig/table` labels deterministically.
-- `Inline` — converts text spans only; protects inline code/math/URLs, converts
+- `Inline` — converts text spans only (a whole block's lines at once, newlines
+  kept, so emphasis/links/footnotes may span lines); protects inline code/math/URLs, converts
   citation wikilinks (via the `Citations.cite` callback; adjacent ones merged
   into one `\cite{a,b}`; brackets enclosing only citations are dropped),
   Markdown backslash escapes (→ the literal character, `\\` kept),
   decoration/links/footnotes, escapes a minimal set of specials, then
   `tie_refs` puts `~` before `\cite`/`\ref`/`\eqref` (`r_para` re-applies it
   on the joined lines so a reference opening a wrapped line is pulled up). **Never** runs on math or code content.
+- `join_lines` — joins converted lines as TeX would (nothing after a Japanese
+  character, closing braces skipped — LuaTeX-ja's rule; else a space); also
+  used for multi-line list items.
 - `sentence_per_line` (`join_lines` + `split_sentences`) — lays prose out one
   sentence per line: called by `r_para` (body, abstract, callout bodies) and
   `build_caption`; `Renderer.keep_lines` disables it for paragraphs inside
