@@ -51,6 +51,14 @@ target.md | dir/ ──▶ (dir) collect *.md, natural order, pick abstract, dro
   decoration/links/footnotes, escapes a minimal set of specials, then
   `tie_refs` puts `~` before `\cite`/`\ref`/`\eqref` (`r_para` re-applies it
   on the joined lines so a reference opening a wrapped line is pulled up). **Never** runs on math or code content.
+- `sentence_per_line` (`join_lines` + `split_sentences`) — lays prose out one
+  sentence per line: called by `r_para` (body, abstract, callout bodies) and
+  `build_caption`; `Renderer.keep_lines` disables it for paragraphs inside
+  exercise `subproblems`. A scanner over the converted LaTeX that splits only
+  at brace depth 0, outside inline math and brackets, and only where TeX
+  already had a space or, after a Japanese character, nothing — so the typeset
+  result is unchanged (sole exception: an explicit space after a Japanese
+  terminator is dropped).
 - `load_md` / `collect_dir` — per-file frontmatter/H1/body (with source line
   offset); directory listing in natural order, abstract detection
   (`ABSTRACT_STEMS`), exclusion of cited reference notes from the chapters.

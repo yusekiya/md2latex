@@ -155,6 +155,40 @@ padding every block:
   blank line — never as literal text — and overrides math tightness, so it is the
   way to force a paragraph break right after an equation.
 
+## One sentence per line
+
+Prose is laid out **one sentence per line** in the `.tex`: ordinary paragraphs,
+the abstract, paragraphs inside callouts, and figure/table captions. Everything
+else keeps the source line layout — `quote` (plain blockquotes), lists, tables,
+exercise `subproblems` (marker text and the paragraphs belonging to an item),
+math and code. Only the source layout changes, not the typeset result (one
+exception below).
+
+1. **Join** the paragraph's lines into one, mirroring what TeX does with a line
+   break: nothing after a Japanese character (LuaTeX-ja drops that line break),
+   a single space otherwise. A line ending in `\\` keeps its line break.
+2. **Split** after a sentence terminator, taking along any closing quotes
+   (`”` `’` `"` `'`) and a `\footnote{…}` right after it:
+   - Japanese `。．！？` — always (the inserted line break is ignored by
+     LuaTeX-ja), except before `~`. Whitespace after the terminator is dropped:
+     an explicit space after a Japanese terminator (`である． This`) is the one
+     case where the typeset spacing changes (negligibly);
+   - English `.!?` — only where whitespace already followed (so the line break
+     is the same space to TeX), the next sentence does not start lower-case, and
+     the word before `.` is not an abbreviation (`e.g.`, `i.e.`, `cf.`, `vs.`,
+     `et al.`, `Eq.`, `Fig.`, `Ref.`, `Sec.`, … — `EN_ABBREVIATIONS`) or a single
+     capital initial (`J. Smith`).
+3. **Never split** inside braces (`\footnote{…}`, `\texttt{…}`, `\href{…}`,
+   `\cite{…}`, …), inline math (`$…$`, `\(…\)`) or brackets `（…）` `「…」`
+   `(…)` (a parenthetical or quoted sentence belongs to the enclosing one).
+
+| Markdown | LaTeX |
+| :------- | :---- |
+| `これは例である．Markdown では行を`⏎`折り返す．` | `これは例である．`⏎`Markdown では行を折り返す．` |
+| `補足（詳細は付録．）を参照する．次に` | `補足（詳細は付録．）を参照する．`⏎`次に` |
+| `It wraps. See Eq. (1) and`⏎`Fig. 2. Done.` | `It wraps.`⏎`See Eq. (1) and Fig. 2.`⏎`Done.` |
+| `It ends.^[A note. Two.] Then more.` | `It ends.\footnote{A note. Two.}`⏎`Then more.` |
+
 ## Indentation of environments
 
 Every line inside an environment is indented by **two spaces per nesting
@@ -188,7 +222,8 @@ emits (`equation`, `figure`, `table`, `tabular`, lists, callouts, `quote`,
 ## Tables
 
 A blockquote **immediately above** a pipe table is its caption (the leading
-`表N` / `図N` / `Table N` / `Figure N` label word is stripped, lines joined).
+`表N` / `図N` / `Table N` / `Figure N` label word is stripped; the text is laid
+out one sentence per line, see *One sentence per line*).
 Column alignment: `:---:` → `c`, `:---` → `l`, `---:` → `r`.
 
 ```
@@ -204,7 +239,8 @@ Column alignment: `:---:` → `c`, `:---` → `l`, `---:` → `r`.
 ```latex
 \begin{table}[h]
   \centering
-  \caption{テーブルの例．この場合は中央揃えとなっている．}
+  \caption{テーブルの例．
+  この場合は中央揃えとなっている．}
   \label{table:table1}
   \begin{tabular}{ cc }
     \hline
@@ -233,7 +269,8 @@ a `figure`. A blockquote **immediately below** the image is its caption.
 \begin{figure}[h]
   \centering
   \includegraphics[width=0.65\linewidth]{file.pdf}
-  \caption{図のキャプション．図の説明文．}
+  \caption{図のキャプション．
+  図の説明文．}
   \label{fig:fig1}
 \end{figure}
 ```

@@ -61,6 +61,9 @@ $$
 
 ## A table
 
+> Table 1 Small values. The second
+> sentence wraps onto the next line.
+
 | Name  | Value |
 | :---  | ----: |
 | alpha | 1     |
@@ -68,6 +71,11 @@ $$
 
 As listed in Table \ref{table:table1}, values are small (see the
 \eqref{eq:eq1} relation and the footnote^[Values as in Table \ref{table:table1}.]).
+
+This paragraph is wrapped in the source. It has several sentences, e.g. this one, and
+it cites Eq. (1) and Fig. 2 without splitting there. J. Smith et al. proposed it. Does a
+question split? Yes! The value 3.14 stays intact, as do $x = 1. Y$ and `a. B`.
+A sentence may end with a footnote.^[First note sentence. Second one.] Then the next starts.
 
 Percent signs like 50% and ampersands a & b are escaped in prose.
 Markdown escapes print literally: \[note\], \*not italic\*, snake\_case, \#tag, \$5 and \$6, a\~b, x\^2, \`tick\`, but $\{x\}$ is math.

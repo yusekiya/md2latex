@@ -396,6 +396,161 @@ def _texttt(code):
 
 
 # ---------------------------------------------------------------------------
+# One sentence per line (prose paragraphs, abstract, callout bodies, captions)
+# ---------------------------------------------------------------------------
+
+# Characters LuaTeX-ja treats as Japanese: a line break right after one is
+# dropped (no space), so wrapped Japanese lines are joined without a separator.
+JA_CHAR_RE = re.compile(
+    r"[　-〿぀-ヿ㐀-䶿一-鿿豈-﫿"
+    r"＀-￯]")
+JA_TERMINATORS = set("。．！？")
+EN_TERMINATORS = set(".!?")
+# a terminator inside brackets ends a quoted/parenthetical sentence, not the
+# enclosing one: 「…である．」と書く / （補足する．）も扱う / (see Fig. 1.) -- never split
+OPEN_BRACKETS = set("（「『【〔〈《［(")
+CLOSE_BRACKETS = set("）」』】〕〉》］)")
+# closing quotes that stay with the sentence they end: He said "Stop." Then
+SENTENCE_CLOSERS = set("”’\"'")
+FOOTNOTE_CMD = "\\footnote{"
+# words ending in '.' that do not end a sentence (compared lower-case, without
+# the final '.'); a single capital letter (an initial, "J. Smith") never does
+EN_ABBREVIATIONS = {
+    "e.g", "i.e", "cf", "vs", "al", "eq", "eqs", "fig", "figs", "ref", "refs",
+    "sec", "secs", "ch", "tab", "no", "nos", "approx", "resp", "dr", "mr",
+    "mrs", "ms", "prof", "st"}
+
+
+def join_lines(lines):
+    """Join the (converted) lines of one paragraph into a single line, keeping
+    what TeX makes of each line break: nothing after a Japanese character
+    (LuaTeX-ja drops it), a space otherwise. A line ending in ``\\\\`` (a
+    forced line break) keeps its newline."""
+    out = ""
+    for ln in lines:
+        ln = ln.strip()
+        if not ln:
+            continue
+        if not out:
+            out = ln
+        elif out.endswith("\\\\"):
+            out += "\n" + ln
+        elif JA_CHAR_RE.match(out[-1]):
+            out += ln
+        else:
+            out += " " + ln
+    return out
+
+
+def _en_abbreviation_before(s, i):
+    """True if the word ending at s[i] == '.' is an abbreviation/initial."""
+    k = i
+    while k > 0 and (s[k - 1].isalpha() or s[k - 1] == "."):
+        k -= 1
+    word = s[k:i]
+    if len(word) == 1 and word.isupper():
+        return True
+    return word.lower() in EN_ABBREVIATIONS
+
+
+def _skip_group(s, j):
+    """Index just past the brace group whose '{' is at s[j - 1]."""
+    depth = 1
+    while j < len(s) and depth:
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+        j += 1
+    return j
+
+
+def split_sentences(s):
+    """Put each sentence of a converted LaTeX prose span on its own line.
+
+    Only terminators at brace depth 0, outside brackets （…）「…」(…) and
+    outside inline math ($…$, \\(…\\)) split, so \\footnote{…}, \\texttt{…},
+    \\href{…}, \\cite{…}, math and parenthetical sentences stay intact. A
+    terminator keeps the closing quotes and a \\footnote{…} that follow it.
+    Japanese terminators (。．！？) split whatever follows -- LuaTeX-ja ignores
+    the inserted line break -- except '~'. English ones (.!?) split only where
+    the source already had whitespace and the next sentence does not start
+    lower-case, and not after an abbreviation; a line break there is the same
+    space to TeX. The typeset result therefore does not change -- except that
+    an explicit space after a Japanese terminator (である． This) is dropped.
+    """
+    out = []
+    start = 0
+    depth = 0
+    brackets = 0
+    math = None  # closing delimiter of the inline math we are in: "$" / "\\)"
+    i = 0
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            nxt = s[i + 1:i + 2]
+            if math is None and nxt == "(":
+                math = "\\)"
+            elif math == "\\)" and nxt == ")":
+                math = None
+            i += 2
+            continue
+        if math is not None:
+            if c == "$" and math == "$":
+                math = None
+            i += 1
+            continue
+        if c == "$":
+            math = "$"
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and c in OPEN_BRACKETS:
+            brackets += 1
+        elif depth == 0 and c in CLOSE_BRACKETS:
+            brackets = max(0, brackets - 1)
+        elif (depth == 0 and brackets == 0
+              and (c in JA_TERMINATORS or c in EN_TERMINATORS)):
+            j = i + 1
+            while j < n:
+                if (s[j] in SENTENCE_CLOSERS or s[j] in JA_TERMINATORS
+                        or s[j] in EN_TERMINATORS):
+                    j += 1
+                elif s.startswith(FOOTNOTE_CMD, j):
+                    j = _skip_group(s, j + len(FOOTNOTE_CMD))
+                else:
+                    break
+            k = j
+            while k < n and s[k] in " \t\n":
+                k += 1
+            if k >= n:
+                break
+            if c in JA_TERMINATORS:
+                split = s[k] != "~"
+            else:
+                split = (k > j and not s[k].islower()
+                         and not (c == "." and _en_abbreviation_before(s, i)))
+            if split:
+                out.append(s[start:j].rstrip())
+                start = k
+            i = j
+            continue
+        i += 1
+    out.append(s[start:].strip())
+    return "\n".join(p for p in out if p)
+
+
+def sentence_per_line(lines):
+    """Converted paragraph/caption lines -> one sentence per line."""
+    return split_sentences(tie_refs(join_lines(lines)))
+
+
+# ---------------------------------------------------------------------------
 # Block segmentation
 # ---------------------------------------------------------------------------
 
@@ -618,7 +773,8 @@ CAPTION_LABEL_RE = re.compile(
 
 
 def build_caption(bq_lines, inline):
-    """Return (caption_latex, human_number)."""
+    """Return (caption_latex, human_number); the caption text is laid out one
+    sentence per line, like a prose paragraph."""
     text_lines = [ln for ln in bq_lines]
     human_no = None
     if text_lines:
@@ -626,8 +782,8 @@ def build_caption(bq_lines, inline):
         if m:
             human_no = m.group(1)
             text_lines[0] = text_lines[0][m.end():]
-    joined = "".join(ln.strip() for ln in text_lines if ln.strip() != "")
-    return inline.convert(joined), human_no
+    converted = [inline.convert(ln) for ln in text_lines if ln.strip() != ""]
+    return sentence_per_line(converted), human_no
 
 
 # ---------------------------------------------------------------------------
@@ -731,6 +887,9 @@ class Renderer:
         self.src_name = None            # current source file (directory mode)
         self.src_dir = Path(".")
         self.used_labels = set()
+        # > 0 inside an environment whose paragraphs keep the source line
+        # layout (exercise subproblems); elsewhere one sentence per line
+        self.keep_lines = 0
         self.eq_n = 0
         self.fig_n = 0
         self.tbl_n = 0
@@ -814,9 +973,12 @@ class Renderer:
         return f"\\{cmd}{{{self.inline.convert(b['text'])}}}"
 
     def r_para(self, b):
-        # tie_refs again on the joined lines: a reference opening a wrapped
-        # line is pulled up onto the previous one
-        return tie_refs("\n".join(self.inline.convert(ln) for ln in b["lines"]))
+        lines = [self.inline.convert(ln) for ln in b["lines"]]
+        if self.keep_lines:
+            # tie_refs again on the joined lines: a reference opening a
+            # wrapped line is pulled up onto the previous one
+            return tie_refs("\n".join(lines))
+        return sentence_per_line(lines)
 
     def r_code(self, b):
         body = "\n".join(b["lines"])
@@ -1002,9 +1164,11 @@ class Renderer:
             head_lines = ([rest_first] + other) if rest_first or other else [rest_first]
             body = tie_refs("\n".join(self.inline.convert(ln) for ln in head_lines))
             prev_trail = "para"
+            self.keep_lines += 1
             for bb in g[1:]:
                 body += _gap_sep(prev_trail, bb) + self.render_block(bb)
                 prev_trail = bb["type"]
+            self.keep_lines -= 1
             items.append("\\item " + body)
         self.hint(
             f"subproblems environment generated from {len(groups)} '**(x)**' "
